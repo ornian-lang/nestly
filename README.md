@@ -1,29 +1,60 @@
 # Nestly
 
-A reusable configuration parser and evaluator for **Zig 0.16.0 exactly**.
-See [SPEC.md](SPEC.md) for the complete syntax and semantics and
-[examples/Ornianfile](examples/Ornianfile) for the guide fixture.
+Nestly helps developers manage application configuration without turning settings files into a mess of copy-pasted values and environment-specific hacks. It reads a small, structured configuration language and evaluates templates, conditional expressions, and scoped lookups so teams can define relationships between values instead of repeating them. The result is cleaner config files that stay honest about where data comes from and what shape they have.
 
-```text
-zig version                       # must print 0.16.0
-zig fmt build.zig build.zig.zon test.zig src tests examples/main.zig
+## Description
+
+Nestly is a zero-dependency configuration library for Zig that turns human-readable config files into typed, evaluated data structures. It supports hierarchical sections, string interpolation, boolean conditions, and scoped references, all with precise source diagnostics when something goes wrong. Whether you are wiring up build settings, feature flags, or deployment metadata, Nestly keeps configuration declarative and self-contained.
+
+## Features
+
+- **Hierarchical configuration**: nest sections and key-value pairs as deep as you need.
+- **String interpolation**: pull in internal values with `$name`, configuration paths with `${a.b}`, and expressions with `$(...)`.
+- **Typed values**: strings, booleans, signed 64-bit integers, arrays, and objects with structural type checking.
+- **Conditional expressions**: write `condition ? then : else` with both branches type checked.
+- **Scoped lookups**: references search the current object first, then walk up through parents.
+- **Cycle detection**: catches direct and indirect reference loops before they hang the process.
+- **First-class diagnostics**: every failure includes category, source name, byte offset, and line/column information.
+- **No runtime I/O**: the host application supplies source bytes and handles all file and output concerns.
+- **No global state**: independent sessions can run concurrently with their own allocators.
+
+## Installation
+
+- Clone the repository:
+
+```bash
+git clone <repository-url>
+```
+
+- Move into the project folder:
+
+```bash
+cd nestly
+```
+
+- Make sure you have Zig 0.16.0 installed:
+
+```bash
+zig version
+```
+
+The output must be `0.16.0`.
+
+- Build the static library:
+
+```bash
 zig build
+```
+
+- Run the full test suite:
+
+```bash
 zig build test --summary all
-zig build example
 ```
 
-The library has no dependencies or runtime I/O. An embedding application supplies
-source bytes and typed internal values, and handles files and diagnostic output
-using its own I/O context. `zig build` installs a static library; Zig consumers
-use the `nestly` module exposed by `build.zig`.
+## Usage
 
-For a local package dependency, add `.nestly = .{ .path = "../nestly" }` to your
-`build.zig.zon` dependencies, then wire the module into your executable:
-
-```zig
-const dep = b.dependency("nestly", .{ .target = target, .optimize = optimize });
-exe.root_module.addImport("nestly", dep.module("nestly"));
-```
+A minimal embedding looks like this:
 
 ```zig
 const std = @import("std");
@@ -36,45 +67,109 @@ pub fn main() !void {
     try config.parse();
     try config.register("projectRoot", .{ .string = "/project" });
     try config.evaluate();
+
     const env = try config.root.?.get("env").?.value.asObject();
     const root = try env.get("root").?.value.asString();
-    _ = root; // "/project", borrowed until config.deinit()
+    std.debug.print("root = {s}\n", .{root});
 }
 ```
 
-Ownership and API contracts:
+You can also run the bundled example:
 
-| API | Contract |
-| --- | --- |
-| `Config.init(allocator, source, optional_name)` | Copies both byte buffers into a new arena. The allocator must outlive the configuration. Initialization failure frees everything; no configuration/diagnostic is returned. |
-| `parse()` | Runs once. Builds `root`, whose direct members are sections. Input buffers can be released immediately after `init`. Strings before evaluation are decoded templates, not final values. |
-| `register(name, Value)` | Allowed before or after parsing, before evaluation. Copies the name and recursively copies the typed value, including strings, nodes and objects. Replacing a name is allowed. Previous storage remains in the arena until `deinit`. Caller-supplied trees must contain valid readable pointers and slices; cyclic/deep trees fail at the depth limit. |
-| `internal(name)` | Returns an optional borrowed typed value. Replacing a registration does not invalidate a previously returned value. |
-| `evaluate()` | Runs once after parsing. Updates strings in place; only query final values after success. Failure can leave partial results. Both conditional branches are evaluated and checked. Registered strings are literal values and are never rescanned as templates. |
-| `Object.get(name)` | Returns an optional borrowed read-only node for a direct member. No implicit path lookup occurs in the query API. |
-| `Value.asString/asInteger/asBoolean/asArray/asObject()` | Typed accessors return `error.WrongType` on mismatch. All returned slices/pointers borrow arena storage. Integers and booleans are returned by value. |
-| `diagnostic` | Optional first diagnostic, with category, source name, byte offset, one-based byte line/column, message, and relevant text when available. Slices last until `deinit`. Allocation failure uses a static message without further allocations. |
-| `deinit()` | Frees all allocations, including partial parse/evaluation/registration data. Invalidates every borrowed value, pointer, slice, and diagnostic. Call once for each successful `init`, including after failure. |
+```bash
+zig build example
+```
 
-Do not copy an initialized `Config`, mutate returned trees, or use one instance
-concurrently. Multiple independent instances can be used concurrently with
-appropriate backing allocators. Public implementation helpers (`allocator`,
-`fail`, lexer/parser/evaluator entry points) are for library internals.
+For the complete grammar, value rules, and interpolation semantics, see [SPEC.md](./SPEC.md).
 
-Failures in parsing, registration, or evaluation make the session terminal:
-inspect `diagnostic` and call `deinit`. Invalid user input returns
-`error.InvalidInput`, nesting/output limits return `error.ResourceLimit`, and
-allocation failures return `error.OutOfMemory`. Wrong API ordering returns
-`error.InvalidState`; this is a caller error and does not create a source
-diagnostic. Fixing input or internals requires a new configuration.
+## API Documentation
 
-Initial-version boundaries: ASCII names; byte strings without Unicode escape
-syntax; signed i64 integers; no floats, null, arithmetic, logical operators,
-functions, or array-index paths. Empty arrays have a distinct recursive type.
-Limits are a 128-frame nesting budget for parsing/evaluation and 1 MiB per final
-string. This is an initial implementation, not a production-readiness claim.
+### `Config.init(allocator, source, source_name)`
 
-Tests cover the guide fixture, all value kinds and escapes, nested structures,
-type rejection, scoped and forward lookups, conditionals, cycles, source
-locations, ownership, allocation failures, limits, and deterministic malformed
-byte inputs. Tests use Zig's testing allocator to detect leaks.
+Creates a new configuration session. It copies the source bytes and optional name into an arena owned by the returned `Config`. The allocator must outlive the configuration.
+
+```zig
+var config = try nestly.Config.init(std.heap.page_allocator, source, "app.conf");
+defer config.deinit();
+```
+
+### `Config.parse()`
+
+Parses the source into a tree of sections and values. Call exactly once.
+
+```zig
+try config.parse();
+```
+
+### `Config.register(name, value)`
+
+Supplies an internal value that templates can reference with `$name`. Values are deep-copied into the arena. Call before `evaluate`.
+
+```zig
+try config.register("projectRoot", .{ .string = "/project" });
+```
+
+### `Config.internal(name)`
+
+Returns an optional borrowed view of a registered internal value.
+
+```zig
+const value = config.internal("projectRoot") orelse return error.MissingInternal;
+```
+
+### `Config.evaluate()`
+
+Resolves templates, references, and expressions in place. Query final values only after this succeeds.
+
+```zig
+try config.evaluate();
+```
+
+### `Config.deinit()`
+
+Frees every allocation owned by the session, including partial results and diagnostics. Invalidates all borrowed pointers and slices.
+
+### `Object.get(name)`
+
+Looks up a direct member of an object. Returns an optional borrowed node or `null`.
+
+```zig
+const node = config.root.?.get("env") orelse return error.MissingSection;
+const env = try node.value.asObject();
+```
+
+### `Value.asString()`, `Value.asInteger()`, `Value.asBoolean()`, `Value.asArray()`, `Value.asObject()`
+
+Typed accessors return the underlying value, or `error.WrongType` on mismatch. Strings, arrays, and objects are borrowed from the arena. Integers and booleans are returned by value.
+
+```zig
+const root = try env.get("root").?.value.asString();
+const count = try config.root.?.get("count").?.value.asInteger();
+```
+
+### `Diagnostic`
+
+When a call fails, the first diagnostic is available at `config.diagnostic`. It contains the category, source name, byte offset, one-based line and column, message, and relevant text.
+
+```zig
+if (config.diagnostic) |d| {
+    std.debug.print("{s}:{d}:{d}: {s}\n", .{ d.source_name, d.line, d.column, d.message });
+}
+```
+
+## Technologies Used
+
+| Technology       | Description                                              | Link                                                        |
+| ---------------- | -------------------------------------------------------- | ----------------------------------------------------------- |
+| Zig              | Systems programming language used for the implementation | [ziglang.org](https://ziglang.org/)                         |
+| Zig Build System | Native build and package management                      | [Zig Build System](https://ziglang.org/learn/build-system/) |
+
+## Contributing
+
+Contributions are welcome. Start by reading [SPEC.md](./SPEC.md) to understand the grammar, then open an issue or pull request with a clear description of the change. Please make sure `zig build test` passes before submitting.
+
+## Badges
+
+[![Zig](https://img.shields.io/badge/Zig-F7A41D?style=for-the-badge&logo=zig&logoColor=white)](https://ziglang.org/)
+
+[![Readme was generated by Dokugen](https://img.shields.io/badge/Readme%20was%20generated%20by-Dokugen-brightgreen)](https://dokugen.samueltuoyo.com)
