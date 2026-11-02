@@ -1,0 +1,21 @@
+package {
+    name = "Kest"
+    version = "0.0.1-alpha"
+}
+build {
+    targets:native = [
+        { arch = "x64", os = "windows" },
+        { arch = "x64", os = "linux", mode = "release" },
+    ]
+    targets:plain {
+        standard { output = "build/standard" }
+        wasm:web { output = "build/wasm-web", mode = "release" }
+    }
+    numbers = [1, 2, 3]
+    names = ["api", "worker"]
+    matrix = [[1, 2], [3, 4]]
+    objects = [{ arch = "x64" }, { arch = "arm64", mode = "release" }]
+}
+extern { resolver = "$name.$platform" }
+env { root = "$($isPackage ? $packageRoot : $projectRoot)" }
+library { blend2d { linux = "${env.root}/lib/libBlend2D.so" } }
