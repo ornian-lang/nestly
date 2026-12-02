@@ -5,4 +5,5 @@ test {
     _ = @import("tests/ownership.zig");
     _ = @import("tests/limits.zig");
     _ = @import("tests/semantics.zig");
+    _ = @import("tests/mutation.zig");
 }

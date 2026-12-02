@@ -125,6 +125,27 @@ Resolves templates, references, and expressions in place. Query final values onl
 try config.evaluate();
 ```
 
+### In-memory updates and write-back
+
+`Config.set(path, value)` replaces or adds a value at a dotted object path;
+`remove(path)` removes a key. Arrays support `append`, `insert`, `updateIndex`,
+and `removeIndex`. Values are copied into the configuration arena and arrays
+enforce the same recursive homogeneous-type rule as parsing.
+
+`writeUpdate(io, path)` serializes the complete tree and atomically replaces the
+destination. Pass the host application's `std.Io`; Nestly does not create a
+global I/O context. It writes normalized four-space formatting, so comments and
+the source's original whitespace are not retained.
+
+```zig
+try config.append("config.origin.remotes", .{ .object = remote });
+try config.set("config.root", .{ .string = "$projectRoot" });
+try config.writeUpdate(io, "config.nestly");
+```
+
+Run `zig build update-example` for a complete example that writes
+`zig-out/config.nestly`.
+
 ### `Config.deinit()`
 
 Frees every allocation owned by the session, including partial results and diagnostics. Invalidates all borrowed pointers and slices.

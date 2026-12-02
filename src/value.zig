@@ -67,6 +67,12 @@ pub const Object = struct {
         }
         return null;
     }
+
+    /// Mutable direct member lookup. Pointer remains valid until Config.deinit.
+    pub fn getMut(self: *Object, name: []const u8) ?*Node {
+        for (self.entries.items) |entry| if (std.mem.eql(u8, entry.name, name)) return entry.node;
+        return null;
+    }
 };
 
 /// Structural array type comparison; callers bound nesting before invoking it.

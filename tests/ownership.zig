@@ -108,3 +108,45 @@ test "registration deep copies arrays and objects and rejects mixed internal arr
     try std.testing.expectError(error.InvalidInput, c.register("mixed", .{ .array = &items }));
     try std.testing.expectEqual(n.Category.type, c.diagnostic.?.category);
 }
+
+test "set and remove update nested primitive and object values" {
+    var c = try n.Config.init(std.testing.allocator, "config { origin { name = \"old\" remotes = [] } flag = false }", null);
+    defer c.deinit();
+    try c.parse();
+    try c.set("config.origin.name", .{ .string = "new\"name" });
+    try c.set("config.origin.added", .{ .integer = 12 });
+    try c.set("config.flag", .{ .boolean = true });
+    try c.remove("config.origin.added");
+    const config = c.root.?.get("config").?.value.object;
+    const origin = config.get("origin").?.value.object;
+    try std.testing.expectEqualStrings("new\"name", origin.get("name").?.value.string);
+    try std.testing.expect(origin.get("added") == null);
+    try std.testing.expect(config.get("flag").?.value.boolean);
+}
+
+test "array append insert update and remove support nested values" {
+    var c = try n.Config.init(std.testing.allocator, "config { remotes = [] nums = [1, 3] nested = [[1], [2]] }", null);
+    defer c.deinit();
+    try c.parse();
+    try c.append("config.remotes", .{ .object = blk: {
+        const allocator = c.allocator();
+        const obj = try allocator.create(n.Object);
+        obj.* = .{};
+        const a = try allocator.create(n.Node);
+        a.* = .{ .value = .{ .string = "value added" } };
+        const b = try allocator.create(n.Node);
+        b.* = .{ .value = .{ .string = "url" } };
+        try obj.entries.append(allocator, .{ .name = "name", .node = a });
+        try obj.entries.append(allocator, .{ .name = "url", .node = b });
+        break :blk obj;
+    } });
+    try c.insert("config.nums", 1, .{ .integer = 2 });
+    try c.updateIndex("config.nums", 0, .{ .integer = 0 });
+    try c.removeIndex("config.nums", 2);
+    const config = c.root.?.get("config").?.value.object;
+    try std.testing.expectEqual(@as(usize, 1), config.get("remotes").?.value.array.len);
+    try std.testing.expectEqualStrings("value added", config.get("remotes").?.value.array[0].value.object.get("name").?.value.string);
+    try std.testing.expectEqual(@as(i64, 0), config.get("nums").?.value.array[0].value.integer);
+    try std.testing.expectEqual(@as(i64, 2), config.get("nums").?.value.array[1].value.integer);
+    try std.testing.expectError(error.InvalidInput, c.append("config.nums", .{ .string = "bad" }));
+}
