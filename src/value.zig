@@ -44,6 +44,13 @@ pub const Value = union(enum) {
             else => error.WrongType,
         };
     }
+    /// Mutable object, Pointer remains valid until the owning configuration is deinitialized.
+    pub fn asObjectMut(self: Value) error{WrongType}!*Object {
+        return switch (self) {
+            .object => |v| v,
+            else => error.WrongType,
+        };
+    }
 };
 
 pub const Node = struct {

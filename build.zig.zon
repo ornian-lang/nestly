@@ -1,7 +1,7 @@
 .{
     .name = .nestly,
     .fingerprint = 0x180d157911c901a3,
-    .version = "0.2.0",
+    .version = "0.2.1",
     .minimum_zig_version = "0.16.0",
     .paths = .{ "build.zig", "build.zig.zon", "src", "test.zig", "tests", "examples", "README.md", "SPEC.md" },
 }
